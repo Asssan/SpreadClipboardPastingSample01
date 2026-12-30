@@ -1,0 +1,220 @@
+Private Sub FpSpread1_ClipboardPasting(
+    sender As Object,
+    e As FarPoint.Win.Spread.ClipboardPastingEventArgs
+) Handles FpSpread1.ClipboardPasting
+
+    Try
+
+        Dim sheet As FarPoint.Win.Spread.SheetView =
+            FpSpread1.ActiveSheet
+
+        '--------------------------------
+        ' クリップボードのデータ取得
+        '--------------------------------
+        Dim copyText As String =
+            Clipboard.GetText()
+
+        If String.IsNullOrEmpty(copyText) Then
+            Return
+        End If
+
+        '--------------------------------
+        ' 改行コードの統一
+        '--------------------------------
+        copyText = copyText.Replace(vbCrLf, vbLf)
+        copyText = copyText.Replace(vbCr, vbLf)
+
+        '--------------------------------
+        ' 行単位に分割
+        '--------------------------------
+        Dim values() As String =
+            copyText.Split(ControlChars.Lf)
+
+        ' Excelコピー時の末尾空行を除去
+        Dim dataCount As Integer = values.Length
+
+        If dataCount > 0 AndAlso
+           values(dataCount - 1) = String.Empty Then
+
+            dataCount -= 1
+
+        End If
+
+        If dataCount <= 0 Then
+            Return
+        End If
+
+        '--------------------------------
+        ' 貼り付け開始位置を取得
+        '--------------------------------
+        Dim startRow As Integer =
+            sheet.ActiveRowIndex
+
+        Dim startCol As Integer =
+            sheet.ActiveColumnIndex
+
+        If startRow < 0 OrElse startCol < 0 Then
+            Return
+        End If
+
+        '--------------------------------
+        ' 貼り付け先の行数を確保
+        '--------------------------------
+        Dim requiredRows As Integer =
+            startRow + dataCount
+
+        If sheet.RowCount < requiredRows Then
+
+            sheet.RowCount = requiredRows
+
+        End If
+
+        '--------------------------------
+        ' 複数行をSpreadに設定
+        '--------------------------------
+        For i As Integer = 0 To dataCount - 1
+
+            sheet.Cells(
+                startRow + i,
+                startCol
+            ).Value = values(i)
+
+        Next
+
+        '--------------------------------
+        ' 標準貼り付け処理を抑止
+        '--------------------------------
+        e.Handled = True
+
+        lblResult.Text =
+            dataCount.ToString() & "件貼り付けました"
+
+    Catch ex As Exception
+
+        MessageBox.Show(
+            "貼り付けエラー：" & ex.Message)
+
+    End Try
+
+End Sub
+
+Private Sub btnRegister_Click(
+    sender As Object,
+    e As EventArgs
+) Handles btnRegister.Click
+
+    Dim sheet As FarPoint.Win.Spread.SheetView =
+        FpSpread1.ActiveSheet
+
+    Try
+
+        '--------------------------------
+        ' Spreadのセル編集を確定
+        '--------------------------------
+        FpSpread1.StopCellEditing()
+
+        '--------------------------------
+        ' DB接続文字列
+        '--------------------------------
+        Dim connectionString As String =
+            "Data Source=SERVER01;" &
+            "Initial Catalog=TESTDB;" &
+            "Integrated Security=True;"
+
+        Dim registerCount As Integer = 0
+
+        '--------------------------------
+        ' DB接続
+        '--------------------------------
+        Using con As New SqlConnection(
+            connectionString)
+
+            con.Open()
+
+            Using tran As SqlTransaction =
+                con.BeginTransaction()
+
+                Try
+
+                    '--------------------------------
+                    ' INSERT SQL
+                    '--------------------------------
+                    Dim sql As String =
+                        "INSERT INTO T_PRODUCT " &
+                        "(PRODUCT_NAME) " &
+                        "VALUES (@PRODUCT_NAME)"
+
+                    Using cmd As New SqlCommand(
+                        sql, con, tran)
+
+                        cmd.Parameters.Add(
+                            "@PRODUCT_NAME",
+                            SqlDbType.NVarChar,
+                            200)
+
+                        '--------------------------------
+                        ' Spreadの全行を取得
+                        '--------------------------------
+                        For row As Integer =
+                            0 To sheet.RowCount - 1
+
+                            Dim obj As Object =
+                                sheet.Cells(row, 0).Value
+
+                            Dim productName As String =
+                                If(obj Is Nothing,
+                                   String.Empty,
+                                   Convert.ToString(obj))
+
+                            ' 空行は登録しない
+                            If Not String.IsNullOrWhiteSpace(
+                                productName) Then
+
+                                cmd.Parameters(
+                                    "@PRODUCT_NAME").Value =
+                                    productName
+
+                                cmd.ExecuteNonQuery()
+
+                                registerCount += 1
+
+                            End If
+
+                        Next
+
+                    End Using
+
+                    '--------------------------------
+                    ' DB登録確定
+                    '--------------------------------
+                    tran.Commit()
+
+                Catch
+
+                    tran.Rollback()
+                    Throw
+
+                End Try
+
+            End Using
+
+        End Using
+
+        '--------------------------------
+        ' 登録結果
+        '--------------------------------
+        MessageBox.Show(
+            registerCount.ToString() &
+            "件登録しました。")
+
+        lblResult.Text =
+            registerCount.ToString() & "件登録完了"
+
+    Catch ex As Exception
+
+        MessageBox.Show(
+            "登録エラー：" & ex.Message)
+
+    End Try
+
+End Sub
